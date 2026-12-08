@@ -1,0 +1,61 @@
+plugins {
+    id 'com.android.application'
+}
+
+// ── App settings ── change these here only ───────────────────────────
+def appHost      = 'household.mclcares.com'   // also change res/values/strings.xml
+def startPath    = '/backend/pages/index.php?source=app'
+def appName      = 'ES Household'
+def themeColor   = '#F11616'
+def bgColor      = '#FFFFFF'
+// Bump versionCode by 1 for every APK you hand out
+def appVersionCode = 1
+def appVersionName = '1.0.0'
+// ─────────────────────────────────────────────────────────────────────
+
+android {
+    namespace 'com.mclcares.household'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.mclcares.household'
+        minSdk 21
+        targetSdk 34
+        versionCode appVersionCode
+        versionName appVersionName
+
+        manifestPlaceholders = [
+            hostName       : appHost,
+            defaultUrl     : "https://${appHost}${startPath}",
+            launcherName   : appName
+        ]
+        resValue 'color', 'colorPrimary', themeColor
+        resValue 'color', 'backgroundColor', bgColor
+        resValue 'string', 'appName', appName
+    }
+
+    signingConfigs {
+        release {
+            storeFile     file(System.getenv('KEYSTORE_FILE') ?: 'release.jks')
+            storePassword System.getenv('KEYSTORE_PASSWORD') ?: ''
+            keyAlias      System.getenv('KEY_ALIAS') ?: 'household'
+            keyPassword   System.getenv('KEY_PASSWORD') ?: ''
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+}

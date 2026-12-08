@@ -13,19 +13,212 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Find the Android project wherever it was uploaded in the repo
-      - name: Find Android project
+      # Uses the Android project in the repo if there is one,
+      # otherwise creates it here (nothing else to upload).
+      - name: Get Android project
         run: |
           SG=$(grep -rl --include=settings.gradle 'ESHousehold' . | head -n1 || true)
-          if [ -z "$SG" ]; then
-            echo "::error::Android project not found. Upload the 'android' folder (with settings.gradle and app/) to the repo."
-            echo "Folders in this repo:"
-            find . -maxdepth 3 -type d -not -path './.git*' | sort
-            exit 1
+          if [ -n "$SG" ]; then
+            D=$(dirname "$SG")
+            echo "Using Android project in repo: $D"
+          else
+            D="$RUNNER_TEMP/android"
+            echo "No Android project in repo - creating one in $D"
+          mkdir -p "$(dirname "$D/settings.gradle")"
+          cat > "$D/settings.gradle" <<'EOF_FILE'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "ESHousehold"
+          include ':app'
+          EOF_FILE
+          mkdir -p "$(dirname "$D/build.gradle")"
+          cat > "$D/build.gradle" <<'EOF_FILE'
+          plugins {
+              id 'com.android.application' version '8.5.2' apply false
+          }
+          EOF_FILE
+          mkdir -p "$(dirname "$D/gradle.properties")"
+          cat > "$D/gradle.properties" <<'EOF_FILE'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          android.nonTransitiveRClass=true
+          EOF_FILE
+          mkdir -p "$(dirname "$D/app/build.gradle")"
+          cat > "$D/app/build.gradle" <<'EOF_FILE'
+          plugins {
+              id 'com.android.application'
+          }
+
+          // ── App settings ── change these here only ───────────────────────────
+          def appHost      = 'household.mclcares.com'   // also change res/values/strings.xml
+          def startPath    = '/backend/pages/index.php?source=app'
+          def appName      = 'ES Household'
+          def themeColor   = '#F11616'
+          def bgColor      = '#FFFFFF'
+          // Bump versionCode by 1 for every APK you hand out
+          def appVersionCode = 1
+          def appVersionName = '1.0.0'
+          // ─────────────────────────────────────────────────────────────────────
+
+          android {
+              namespace 'com.mclcares.household'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.mclcares.household'
+                  minSdk 21
+                  targetSdk 34
+                  versionCode appVersionCode
+                  versionName appVersionName
+
+                  manifestPlaceholders = [
+                      hostName       : appHost,
+                      defaultUrl     : "https://${appHost}${startPath}",
+                      launcherName   : appName
+                  ]
+                  resValue 'color', 'colorPrimary', themeColor
+                  resValue 'color', 'backgroundColor', bgColor
+                  resValue 'string', 'appName', appName
+              }
+
+              signingConfigs {
+                  release {
+                      storeFile     file(System.getenv('KEYSTORE_FILE') ?: 'release.jks')
+                      storePassword System.getenv('KEYSTORE_PASSWORD') ?: ''
+                      keyAlias      System.getenv('KEY_ALIAS') ?: 'household'
+                      keyPassword   System.getenv('KEY_PASSWORD') ?: ''
+                  }
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      signingConfig signingConfigs.release
+                  }
+              }
+
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+          }
+
+          dependencies {
+              implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.5.0'
+          }
+          EOF_FILE
+          mkdir -p "$(dirname "$D/app/src/main/AndroidManifest.xml")"
+          cat > "$D/app/src/main/AndroidManifest.xml" <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+
+              <application
+                  android:allowBackup="false"
+                  android:icon="@mipmap/ic_launcher"
+                  android:roundIcon="@mipmap/ic_launcher"
+                  android:label="${launcherName}"
+                  android:supportsRtl="true"
+                  android:theme="@android:style/Theme.Translucent.NoTitleBar">
+
+                  <meta-data android:name="asset_statements" android:resource="@string/asset_statements" />
+
+                  <activity
+                      android:name="com.google.androidbrowserhelper.trusted.LauncherActivity"
+                      android:label="${launcherName}"
+                      android:exported="true">
+
+                      <meta-data android:name="android.support.customtabs.trusted.DEFAULT_URL" android:value="${defaultUrl}" />
+                      <meta-data android:name="android.support.customtabs.trusted.STATUS_BAR_COLOR" android:resource="@color/colorPrimary" />
+                      <meta-data android:name="android.support.customtabs.trusted.NAVIGATION_BAR_COLOR" android:resource="@color/backgroundColor" />
+                      <meta-data android:name="android.support.customtabs.trusted.SPLASH_IMAGE_DRAWABLE" android:resource="@mipmap/ic_launcher" />
+                      <meta-data android:name="android.support.customtabs.trusted.SPLASH_SCREEN_BACKGROUND_COLOR" android:resource="@color/backgroundColor" />
+                      <meta-data android:name="android.support.customtabs.trusted.SPLASH_SCREEN_FADE_OUT_DURATION" android:value="300" />
+                      <meta-data android:name="android.support.customtabs.trusted.FILE_PROVIDER_AUTHORITY" android:value="com.mclcares.household.fileprovider" />
+                      <meta-data android:name="android.support.customtabs.trusted.SCREEN_ORIENTATION" android:value="unspecified" />
+                      <meta-data android:name="android.support.customtabs.trusted.FALLBACK_STRATEGY" android:value="customtabs" />
+
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+
+                      <intent-filter android:autoVerify="true">
+                          <action android:name="android.intent.action.VIEW" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                          <category android:name="android.intent.category.BROWSABLE" />
+                          <data android:scheme="https" android:host="${hostName}" />
+                      </intent-filter>
+                  </activity>
+
+                  <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" />
+
+                  <activity
+                      android:name="com.google.androidbrowserhelper.trusted.WebViewFallbackActivity"
+                      android:configChanges="orientation|screenSize" />
+
+                  <provider
+                      android:name="androidx.core.content.FileProvider"
+                      android:authorities="com.mclcares.household.fileprovider"
+                      android:grantUriPermissions="true"
+                      android:exported="false">
+                      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/filepaths" />
+                  </provider>
+
+                  <service
+                      android:name="com.google.androidbrowserhelper.trusted.DelegationService"
+                      android:enabled="true"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.support.customtabs.trusted.TRUSTED_WEB_ACTIVITY_SERVICE" />
+                          <category android:name="android.intent.category.DEFAULT" />
+                      </intent-filter>
+                  </service>
+              </application>
+
+              <queries>
+                  <intent>
+                      <action android:name="android.support.customtabs.action.CustomTabsService" />
+                  </intent>
+              </queries>
+          </manifest>
+          EOF_FILE
+          mkdir -p "$(dirname "$D/app/src/main/res/values/strings.xml")"
+          cat > "$D/app/src/main/res/values/strings.xml" <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <resources>
+              <!-- Must match the site in /.well-known/assetlinks.json on the server -->
+              <string name="asset_statements" translatable="false">
+                  [{ \"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://household.mclcares.com\"}}]
+              </string>
+          </resources>
+          EOF_FILE
+          mkdir -p "$(dirname "$D/app/src/main/res/xml/filepaths.xml")"
+          cat > "$D/app/src/main/res/xml/filepaths.xml" <<'EOF_FILE'
+          <?xml version="1.0" encoding="utf-8"?>
+          <paths>
+              <files-path name="twa_splash" path="twa_splash/" />
+          </paths>
+          EOF_FILE
+            ICON=$(find . -path ./.git -prune -o -name 'icon-512.png' -print | head -n1)
+            [ -z "$ICON" ] && ICON=$(find . -path ./.git -prune -o -name 'icon-192.png' -print | head -n1)
+            if [ -z "$ICON" ]; then
+              echo "::error::App icon not found. Upload assets/pwa/icon-512.png to the repo."
+              exit 1
+            fi
+            echo "Using icon: $ICON"
+            for d in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+              mkdir -p "$D/app/src/main/res/mipmap-$d"
+              cp "$ICON" "$D/app/src/main/res/mipmap-$d/ic_launcher.png"
+            done
           fi
-          APP_DIR=$(dirname "$SG")
-          echo "Android project found in: $APP_DIR"
-          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+          echo "APP_DIR=$D" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:

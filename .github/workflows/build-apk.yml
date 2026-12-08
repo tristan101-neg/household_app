@@ -19,7 +19,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - uses: android-actions/setup-android@v3
+      # The runner already has the Android SDK; just accept licenses and add what we need
+      - name: Prepare Android SDK
+        run: |
+          SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKM" --licenses > /dev/null || true
+          "$SDKM" "platforms;android-34" "build-tools;34.0.0" > /dev/null
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -52,7 +57,7 @@ jobs:
           echo "KEY_PASSWORD=$PW"      >> "$GITHUB_ENV"
 
       - name: Build APK
-        run: gradle -p android assembleRelease --no-daemon
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
 
       - name: Make assetlinks.json
         run: |

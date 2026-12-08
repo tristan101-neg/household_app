@@ -4,7 +4,6 @@ on:
   workflow_dispatch:
   push:
     branches: [ main ]
-    paths: [ 'android/**', '.github/workflows/build-apk.yml' ]
 
 jobs:
   build:
@@ -14,12 +13,25 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # Find the Android project wherever it was uploaded in the repo
+      - name: Find Android project
+        run: |
+          SG=$(grep -rl --include=settings.gradle 'ESHousehold' . | head -n1 || true)
+          if [ -z "$SG" ]; then
+            echo "::error::Android project not found. Upload the 'android' folder (with settings.gradle and app/) to the repo."
+            echo "Folders in this repo:"
+            find . -maxdepth 3 -type d -not -path './.git*' | sort
+            exit 1
+          fi
+          APP_DIR=$(dirname "$SG")
+          echo "Android project found in: $APP_DIR"
+          echo "APP_DIR=$APP_DIR" >> "$GITHUB_ENV"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # The runner already has the Android SDK; just accept licenses and add what we need
       - name: Prepare Android SDK
         run: |
           SDKM="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -57,14 +69,14 @@ jobs:
           echo "KEY_PASSWORD=$PW"      >> "$GITHUB_ENV"
 
       - name: Build APK
-        run: gradle -p android assembleRelease --no-daemon --stacktrace
+        run: gradle -p "$APP_DIR" assembleRelease --no-daemon --stacktrace
 
       - name: Make assetlinks.json
         run: |
           FP=$(keytool -list -v -keystore "$KEYSTORE_FILE" -alias "$KEY_ALIAS" -storepass "$KEYSTORE_PASSWORD" \
                | grep -m1 'SHA256:' | sed 's/.*SHA256: *//' | tr -d ' ')
           mkdir -p out
-          cp android/app/build/outputs/apk/release/app-release.apk out/ES-Household.apk
+          cp "$APP_DIR/app/build/outputs/apk/release/app-release.apk" out/ES-Household.apk
           cat > out/assetlinks.json <<JSON
           [{
             "relation": ["delegate_permission/common.handle_all_urls"],

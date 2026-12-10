@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="app_name">MCL Household</string>
-    <string name="camera_needed">Camera permission is needed to scan QR codes.</string>
-</resources>

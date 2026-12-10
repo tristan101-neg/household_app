@@ -1,0 +1,53 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.mclcares.household'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.mclcares.household'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        // The website the app opens. Change it here, then build again.
+        buildConfigField 'String', 'START_URL', '"https://household.mclcares.com/"'
+        buildConfigField 'String', 'SITE_HOST', '"household.mclcares.com"'
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    // Release signing: used only when the KEYSTORE_* secrets are set in GitHub (see README)
+    signingConfigs {
+        release {
+            def ks = System.getenv('KEYSTORE_FILE')
+            if (ks && file(ks).exists()) {
+                storeFile file(ks)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                keyPassword System.getenv('KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            def ks = System.getenv('KEYSTORE_FILE')
+            if (ks && file(ks).exists()) signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+}

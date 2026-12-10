@@ -1,55 +1,77 @@
-plugins {
-    id 'com.android.application'
-}
+name: Build APK
 
-android {
-    namespace 'com.mclcares.household'
-    compileSdk 34
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  workflow_dispatch:        # "Run workflow" button on the Actions tab
 
-    defaultConfig {
-        applicationId 'com.mclcares.household'
-        minSdk 24
-        targetSdk 34
-        versionCode 1
-        versionName '1.0'
-        // The website the app opens. Change it here, then build again.
-        buildConfigField 'String', 'START_URL', '"https://household.mclcares.com/"'
-        buildConfigField 'String', 'SITE_HOST', '"household.mclcares.com"'
-    }
+permissions:
+  contents: write           # needed to attach the APK to a release
 
-    buildFeatures {
-        buildConfig true
-    }
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.KEYSTORE_BASE64 != '' }}
+    steps:
+      - uses: actions/checkout@v4
 
-    // Release signing: used only when the KEYSTORE_* secrets are set in GitHub (see README)
-    signingConfigs {
-        release {
-            def ks = System.getenv('KEYSTORE_FILE')
-            if (ks && file(ks).exists()) {
-                storeFile file(ks)
-                storePassword System.getenv('KEYSTORE_PASSWORD')
-                keyAlias System.getenv('KEY_ALIAS')
-                keyPassword System.getenv('KEY_PASSWORD')
-            }
-        }
-    }
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
 
-    buildTypes {
-        release {
-            minifyEnabled false
-            def ks = System.getenv('KEYSTORE_FILE')
-            if (ks && file(ks).exists()) signingConfig signingConfigs.release
-        }
-    }
+      # The old 'tools' package no longer exists, so list the needed packages ourselves
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-}
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
 
-dependencies {
-    implementation 'androidx.appcompat:appcompat:1.7.0'
-    // Keeps all Kotlin library parts on one version (fixes "Duplicate class kotlin...")
-    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
-}
+      # Optional: sign the release APK with your own key (GitHub → Settings → Secrets → Actions)
+      - name: Prepare signing key
+        if: env.HAS_KEY == 'true'
+        run: echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      # Works whether the project is at the top of the repository or inside a folder (e.g. mcl-household-app/)
+      - name: Find the project folder
+        run: |
+          f=$(find . -name settings.gradle -not -path './.git/*' | head -n 1)
+          if [ -z "$f" ]; then
+            echo "::error::settings.gradle was not found. Upload the Android project files (settings.gradle, build.gradle, gradle.properties and the app folder)."
+            exit 1
+          fi
+          echo "PROJECT_DIR=$(dirname "$f")" >> "$GITHUB_ENV"
+          echo "Android project found in: $(dirname "$f")"
+
+      - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
+        env:
+          KEYSTORE_FILE: ${{ env.HAS_KEY == 'true' && format('{0}/release.jks', runner.temp) || '' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleDebug assembleRelease --no-daemon
+
+      - name: Name the APKs
+        run: |
+          mkdir -p out
+          cp "$PROJECT_DIR/app/build/outputs/apk/debug/app-debug.apk" out/MCL-Household-debug.apk
+          if [ -f "$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk" ]; then
+            cp "$PROJECT_DIR/app/build/outputs/apk/release/app-release.apk" out/MCL-Household.apk
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MCL-Household-APK
+          path: out/*.apk
+
+      # Push a tag like v1.0 → the APK is attached to a GitHub Release
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: out/*.apk
